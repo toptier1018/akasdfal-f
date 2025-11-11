@@ -1,7 +1,7 @@
-"use client"
+"use client";
 
-import { Search, Heart, ShoppingCart, User } from "lucide-react"
-import Link from "next/link"
+import { Search, Heart, ShoppingCart, User } from "lucide-react";
+import Link from "next/link";
 
 export default function Header() {
   return (
@@ -11,23 +11,39 @@ export default function Header() {
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2">
             <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-              <span className="text-primary-foreground font-bold text-lg">I</span>
+              <span className="text-primary-foreground font-bold text-lg">
+                I
+              </span>
             </div>
-            <span className="text-xl font-bold text-foreground hidden sm:inline">인프런</span>
+            <span className="text-xl font-bold text-foreground hidden sm:inline">
+              인프런
+            </span>
           </Link>
 
           {/* Navigation */}
           <nav className="hidden md:flex items-center gap-6 flex-1 mx-8">
-            <Link href="#" className="text-foreground hover:text-primary transition-colors text-sm">
+            <Link
+              href="#"
+              className="text-foreground hover:text-primary transition-colors text-sm"
+            >
               강의
             </Link>
-            <Link href="#" className="text-foreground hover:text-primary transition-colors text-sm">
+            <Link
+              href="/roadmap"
+              className="text-foreground hover:text-primary transition-colors text-sm"
+            >
               로드맵
             </Link>
-            <Link href="#" className="text-foreground hover:text-primary transition-colors text-sm">
+            <Link
+              href="#"
+              className="text-foreground hover:text-primary transition-colors text-sm"
+            >
               커뮤니티
             </Link>
-            <Link href="#" className="text-foreground hover:text-primary transition-colors text-sm">
+            <Link
+              href="#"
+              className="text-foreground hover:text-primary transition-colors text-sm"
+            >
               이벤트
             </Link>
           </nav>
@@ -50,5 +66,5 @@ export default function Header() {
         </div>
       </div>
     </header>
-  )
+  );
 }

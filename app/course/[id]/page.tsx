@@ -128,9 +128,11 @@ export default function CoursePage() {
     setIsSubmitting(true);
 
     try {
+      // 강의 ID와 함께 신청 정보 전송
       const result = await submitEnrollment({
         name: data.name,
         email: data.email,
+        courseId: courseId ?? undefined,
       });
 
       if (result.success) {
