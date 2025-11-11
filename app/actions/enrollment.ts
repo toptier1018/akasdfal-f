@@ -1,66 +1,75 @@
 "use server";
 
+import { supabaseAdmin } from "@/lib/supabase/client";
+
 /**
  * Supabase 데이터베이스에 강의 신청 정보를 저장하는 서버 액션
+ *
+ * @param data - 강의 신청 데이터 (이름, 이메일, 강의 ID)
+ * @returns 성공 여부와 결과 데이터 또는 에러 메시지
  */
-import { createServerClient } from "@/lib/supabase/server";
-import type { Enrollment } from "@/lib/supabase/types";
+export async function submitEnrollment(data: {
+  name: string;
+  email: string;
+  courseId: number;
+}) {
+  console.log("[강의 신청] 신청 요청 시작:", {
+    name: data.name,
+    email: data.email,
+    courseId: data.courseId,
+    timestamp: new Date().toISOString(),
+  });
 
-export async function submitEnrollment(
-  data: { name: string; email: string; courseId?: number }
-) {
   try {
-    console.log("[강의 신청] 신청 데이터 수신:", { name: data.name, email: data.email, courseId: data.courseId });
-
     // 입력 데이터 유효성 검사
-    if (!data.name || data.name.trim().length < 2) {
-      console.error("[강의 신청] 이름 유효성 검사 실패:", data.name);
+    if (!data.name || !data.email || !data.courseId) {
+      console.error("[강의 신청] 필수 데이터 누락:", {
+        hasName: !!data.name,
+        hasEmail: !!data.email,
+        hasCourseId: !!data.courseId,
+      });
       return {
         success: false,
-        error: "이름은 최소 2자 이상이어야 합니다.",
+        error: "필수 정보가 누락되었습니다. 이름, 이메일, 강의 ID를 확인해주세요.",
       };
     }
 
-    if (!data.email || !data.email.includes("@")) {
-      console.error("[강의 신청] 이메일 유효성 검사 실패:", data.email);
+    // 이메일 형식 검증
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(data.email)) {
+      console.error("[강의 신청] 잘못된 이메일 형식:", data.email);
       return {
         success: false,
         error: "올바른 이메일 주소를 입력해주세요.",
       };
     }
 
-    // Supabase 클라이언트 생성
-    const supabase = createServerClient();
-
-    // 데이터베이스에 삽입할 데이터 준비
-    const enrollmentData: Enrollment = {
-      name: data.name.trim(),
-      email: data.email.trim().toLowerCase(),
-      course_id: data.courseId || null,
-    };
-
-    console.log("[강의 신청] Supabase에 데이터 삽입 시도:", enrollmentData);
-
     // Supabase에 데이터 삽입
-    const { data: result, error } = await supabase
+    console.log("[강의 신청] Supabase 데이터 삽입 시도...");
+    const { data: enrollmentData, error } = await supabaseAdmin
       .from("enrollments")
-      .insert([enrollmentData])
+      .insert({
+        name: data.name,
+        email: data.email,
+        course_id: data.courseId,
+        created_at: new Date().toISOString(),
+      })
       .select()
       .single();
 
     if (error) {
-      console.error("[강의 신청] Supabase 삽입 오류:", {
+      console.error("[강의 신청] Supabase 에러:", {
         code: error.code,
         message: error.message,
         details: error.details,
         hint: error.hint,
       });
 
-      // 중복 이메일 오류 처리
+      // 중복 신청 체크 (이메일 + 강의 ID 조합)
       if (error.code === "23505") {
         return {
           success: false,
-          error: "이미 신청된 이메일입니다.",
+          error: "이미 신청하신 강의입니다.",
         };
       }
 
@@ -70,14 +79,25 @@ export async function submitEnrollment(
       };
     }
 
-    console.log("[강의 신청] 신청 성공:", result);
+    console.log("[강의 신청] 신청 성공:", {
+      enrollmentId: enrollmentData?.id,
+      name: data.name,
+      email: data.email,
+      courseId: data.courseId,
+      timestamp: new Date().toISOString(),
+    });
 
     return {
       success: true,
-      data: result,
+      data: enrollmentData,
     };
   } catch (error) {
-    console.error("[강의 신청] 예외 발생:", error);
+    console.error("[강의 신청] 예상치 못한 오류:", {
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+      timestamp: new Date().toISOString(),
+    });
+
     return {
       success: false,
       error:

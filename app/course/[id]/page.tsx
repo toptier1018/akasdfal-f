@@ -128,11 +128,10 @@ export default function CoursePage() {
     setIsSubmitting(true);
 
     try {
-      console.log("[강의 신청 폼] 제출 시작:", { name: data.name, email: data.email, courseId });
       const result = await submitEnrollment({
         name: data.name,
         email: data.email,
-        courseId: courseId || undefined,
+        courseId: courseId!,
       });
 
       if (result.success) {
