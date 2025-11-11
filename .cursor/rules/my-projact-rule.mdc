@@ -1,0 +1,738 @@
+---
+alwaysApply: true
+---
+수영 강의 신청 사이트 개발 가이드라인
+목차
+
+기술 스택
+
+컴포넌트 설계 원칙
+
+컴포넌트 네이밍 규칙
+
+Export 규칙
+
+Tailwind CSS 사용 가이드
+
+Spacing-First 정책
+
+Next.js 15 특화 설정
+
+프로젝트 구조
+
+최종 체크리스트
+
+🚀 기술 스택
+현재 사용 중 (Active)
+
+Next.js 15.1.0 – 수영 강습 페이지, 코치 상세, 시간표 같은 라우팅에 사용 (App Router)
+
+TypeScript 5.6.2 – 강습/회원/결제 타입 안정화
+
+React 19.0.0
+
+Tailwind CSS 3.4.1
+
+shadcn-ui – 폼, 다이얼로그, 탭으로 강습 신청 플로우 만들 때 사용
+
+Lucide React – 수영 카테고리, 난이도, 풀 위치 아이콘
+
+설정 완료 (Ready to Use)
+
+React Query (@tanstack/react-query) – 강습 시간표, 코치 목록, 예약 현황 서버 상태
+
+next-themes – 라이트/다크 (수영장 브랜드 컬러 테마화)
+
+Supabase – 회원, 신청내역, 즐겨찾는 코치 저장 용도
+
+향후 사용 예정 (Installed)
+
+Zustand – “신청 바구니”처럼 여러 강습을 담아두는 임시 상태, 로그인 유저 정보
+
+React Hook Form – 강습 신청 폼, 회원가입, 보호자 정보 입력
+
+Zod – 폼 검증 (레슨 요일/시간 필수 등)
+
+Axios – 백엔드 API 연동
+
+Framer Motion – 강습 카드 hover, 신청 완료 트랜지션
+
+date-fns – 요일별 강습 스케줄 계산
+
+es-toolkit, ts-pattern, react-use, clsx + tailwind-merge
+
+🏗 컴포넌트 설계 원칙
+❌ 불필요한 추상화 금지
+
+“강습 카드 하나 감싸려고 의미 없는 래퍼” 만들지 않습니다.
+
+// ❌ 나쁜 예
+function LessonContentWrapper({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-5">{children}</div>;
+}
+
+// ✅ 좋은 예
+<div className="flex flex-col gap-5">{children}</div>
+
+❌ 불필요한 배럴 익스포트 금지
+
+수영 강습 도메인은 폴더가 작을 때 index.ts로 다 뿌리지 말고 직접 import 합니다.
+
+// ❌ 나쁜 예
+// components/lesson/index.ts
+export * from "./LessonCard";
+export * from "./LessonList";
+export * from "./LessonHeader";
+
+// ✅ 좋은 예
+import LessonCard from "@/components/lesson/LessonCard";
+import LessonList from "@/components/lesson/LessonList";
+
+✅ 추상화 허용 기준
+
+다음일 때만 컴포넌트/훅으로 뽑습니다.
+
+로직이 있는 경우: 예) 요일·시간 필터링된 강습만 보여주기
+
+재사용이 3곳 이상: 예) “잔여 자리 뱃지”, “코치 등급 뱃지”
+
+조건부 렌더링이 10줄 이상
+
+외부 라이브러리를 감싸는 경우: 예) 예약 달력, 결제 모듈
+
+// ✅ 좋은 예: 수영 강습 상태 뱃지
+function LessonStatusBadge({ isFull, isBeginner, isOnline }: { isFull?: boolean; isBeginner?: boolean; isOnline?: boolean }) {
+  const getStyle = () => {
+    if (isFull) return "bg-red-100 text-red-800";
+    if (isBeginner) return "bg-blue-100 text-blue-800";
+    if (isOnline) return "bg-green-100 text-green-800";
+    return "bg-gray-100 text-gray-800";
+  };
+
+  const getLabel = () => {
+    if (isFull) return "마감";
+    if (isBeginner) return "입문반";
+    if (isOnline) return "온라인 드릴";
+    return "일반";
+  };
+
+  return (
+    <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStyle()}`}>
+      {getLabel()}
+    </span>
+  );
+}
+
+SOLID 적용 예
+SRP (단일 책임)
+// hooks/useLessons.ts – 강습 목록 가져오기
+export function useLessons() {
+  return useQuery({
+    queryKey: ["lessons"],
+    queryFn: fetchLessons,
+  });
+}
+
+// utils/lessonTransform.ts – 표시용 데이터로 변환
+export function toLessonView(lesson: Lesson): LessonView {
+  return {
+    ...lesson,
+    poolText: `${lesson.poolName} · ${lesson.dayOfWeek} ${lesson.time}`,
+  };
+}
+
+// components/LessonDashboard.tsx – UI만 조합
+export function LessonDashboard() {
+  const { data: lessons } = useLessons();
+  const views = lessons?.map(toLessonView);
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {views?.map((lesson) => (
+        <LessonCard key={lesson.id} lesson={lesson} />
+      ))}
+    </div>
+  );
+}
+
+OCP (개방-폐쇄)
+// types/lesson.ts
+export type LessonLevel = "beginner" | "intermediate" | "master" | "kids";
+
+export const lessonLevelConfig: Record<
+  LessonLevel,
+  { label: string; color: string; icon: LucideIcon }
+> = {
+  beginner: { label: "입문", color: "blue", icon: Swimming },
+  intermediate: { label: "중급", color: "green", icon: Star },
+  master: { label: "마스터", color: "purple", icon: Crown },
+  kids: { label: "키즈", color: "orange", icon: Baby },
+};
+
+
+(아이콘은 실제 프로젝트에서 lucide에서 가져오세요)
+
+🏊‍♀️ 컴포넌트 네이밍 규칙
+
+이제 “Course” 대신 “Lesson(강습) / Coach(코치) / Pool(수영장) / Booking(신청)” 도메인으로 갑니다.
+
+강습(레슨) 도메인
+// 컴포넌트
+LessonCard, LessonList, LessonHeader, LessonDetail
+LessonSchedule, LessonStatusBadge, LessonFilterBar
+
+// 훅
+useLesson, useLessonList, useLessonSchedule
+useLessonBooking
+
+// 타입
+Lesson, LessonSchedule, LessonBookingRequest
+
+코치 도메인
+// 컴포넌트
+CoachCard, CoachList, CoachProfile, CoachRating
+CoachLessonList
+
+// 훅
+useCoach, useCoachList, useCoachLessons
+
+// 타입
+Coach, CoachProfile, CoachReview
+
+신청/결제 도메인
+// 컴포넌트
+BookingForm, BookingSummary, BookingPayment
+BookingComplete
+
+// 훅
+useBooking, useBookingPayment, useBookingHistory
+
+// 타입
+Booking, BookingPaymentRequest, BookingHistory
+
+사용자 도메인
+UserProfile, UserLessons, UserBookings
+useUser, useUserLessons, useUserBookings
+
+네이밍 규칙
+
+컴포넌트: PascalCase, 명사형 (LessonCard)
+
+훅: camelCase + use (useLessonList)
+
+타입: PascalCase (Lesson, Coach)
+
+상수: UPPER_SNAKE_CASE
+
+함수: camelCase, 동사형 (formatLessonTime)
+
+📤 Export 규칙
+
+화면에 그리는 컴포넌트는 기본 export
+
+훅/유틸은 named export
+
+// components/lesson/LessonCard.tsx
+export default function LessonCard({ lesson }: LessonCardProps) {
+  return (
+    <div className="p-4 bg-white rounded-lg border shadow-sm">
+      {/* ... */}
+    </div>
+  );
+}
+
+export interface LessonCardProps {
+  lesson: Lesson;
+}
+
+// hooks/useLesson.ts
+export function useLesson(id: string) {
+  // ...
+}
+export function useLessonList() {
+  // ...
+}
+
+
+import 할 때도 도메인까지 명시:
+
+import LessonCard from "@/components/lesson/LessonCard";
+import { useLessonList } from "@/hooks/useLesson";
+import { formatLessonTime } from "@/utils/lessonUtils";
+
+🎨 Tailwind CSS 사용 가이드
+
+수영 사이트니까 기본은 흰색+수영장 블루톤으로 갑니다.
+
+컬러
+bg-white, bg-sky-50, bg-slate-50
+text-slate-900, text-slate-700
+border-slate-200
+
+/* 브랜드 컬러 예시 */
+bg-sky-500, bg-sky-600
+text-sky-600
+border-sky-200
+
+타이포
+text-3xl font-bold     /* 페이지 타이틀: "프리미엄 성인반" */
+text-xl font-semibold  /* 섹션 타이틀: "추천 코치" */
+text-base              /* 본문 */
+text-sm                /* 보조설명 */
+
+레이아웃
+max-w-7xl mx-auto px-4
+grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6
+flex items-center justify-between
+
+반응형
+text-sm md:text-base
+p-4 md:p-6
+grid-cols-1 md:grid-cols-2 lg:grid-cols-3
+
+🧱 Spacing-First 정책
+
+강습 카드, 코치 카드 모두 여백부터 맞춥니다.
+
+컴포넌트 내부: p-4 또는 p-6
+
+섹션 사이: py-8 또는 py-12
+
+요소 사이: space-y-4 또는 gap-4
+
+function LessonCard({ lesson }: { lesson: Lesson }) {
+  return (
+    <div className="p-4 md:p-6 bg-white rounded-lg shadow-sm border">
+      <div className="space-y-3">
+        <h3 className="text-lg font-semibold">{lesson.title}</h3>
+        <p className="text-sm text-slate-600">{lesson.description}</p>
+        <div className="flex items-center justify-between">
+          <span className="text-sky-600 font-bold">{lesson.priceText}</span>
+          <Button size="sm">신청하기</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+⚙️ Next.js 15 특화 설정
+
+수영 강습 상세가 동적 라우트 /lesson/[id] 로 열리는 구조로 생각합니다.
+
+// app/lesson/[id]/page.tsx
+export default async function LessonPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const lesson = await getLessonById(id);
+
+  return <LessonDetail lesson={lesson} />;
+}
+
+
+메타데이터도 강습 제목으로:
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const lesson = await getLessonById(id);
+
+  return {
+    title: `${lesson.title} - 수영 강습`,
+    description: lesson.description,
+    openGraph: {
+      title: lesson.title,
+      description: lesson.description,
+      images: [lesson.thumbnail],
+    },
+  };
+}
+
+
+이미지는 next/image로 코치 프로필/수영장 이미지 최적화.
+
+📁 프로젝트 구조
+src/
+├── app/
+│   ├── layout.tsx
+│   ├── page.tsx                # 메인: 추천 강습, 인기 코치
+│   ├── lesson/[id]/            # 강습 상세
+│   ├── coach/[id]/             # 코치 프로필
+│   ├── pool/[id]/              # 수영장 위치/타임테이블
+│   └── booking/[id]/           # 신청/결제 플로우
+├── components/
+│   ├── ui/                     # shadcn
+│   ├── lesson/                 # LessonCard, LessonList...
+│   ├── coach/                  # CoachCard...
+│   ├── booking/                # BookingForm...
+│   └── providers.tsx
+├── lib/
+│   ├── supabase/
+│   ├── mock-data.ts            # 임시 강습/코치 데이터
+│   ├── types.ts
+│   └── utils.ts
+└── public/
+    ├── lessons/                # 강습 썸네일
+    ├── coaches/                # 코치 사진
+    └── pools/                  # 수영장 이미지
+🎯 핵심 원칙
+SOLID + 선언적(Declarative) + 불필요한 추상화 금지
+✅ 추상화 허용 기준
+
+수영 강의를 보여주거나 예약하는 도메인에서도 아래일 때만 추상화합니다.
+
+로직이 포함된 경우: 강습 요일 필터, 코치별 강습 목록, 신청 가능 인원 계산, 시간대 변환 등
+
+재사용이 명확한 경우: 코치 카드, 강습 상태 뱃지, 수영장(POOL) 정보가 3곳 이상에서 반복
+
+복잡한 조건부 렌더링: “마감/잔여 1자리/대기/온라인 드릴” 등 10줄 이상 분기
+
+외부 라이브러리 래핑: 예약 달력, 결제 모듈, 위치 지도, Supabase 인증
+
+❌ 금지 사항
+
+단순 Tailwind만 감싸는 래퍼 컴포넌트
+
+컴포넌트 2~3개만 있는 폴더에 index.ts로 배럴 익스포트
+
+<div className="..."> 만 있는 의미 없는 컨테이너
+
+// ❌ 나쁜 예: 불필요한 추상화
+function LessonResultCard({ children }) {
+  return <div className="p-6 rounded-xl bg-white">{children}</div>
+}
+
+// ✅ 좋은 예: 직접 스타일링
+<div className="p-6 rounded-xl bg-white">
+  <LessonBookingSummary />
+</div>
+
+🏷 네이밍 규칙
+
+수영 도메인에 맞춰서 Course → Lesson, Instructor → Coach, Category → Pool/Program 으로 바꿉니다.
+
+컴포넌트 네이밍
+
+형식: PascalCase
+
+패턴: [Domain][Role][Variant|State]
+
+예시:
+
+LessonCard, LessonList, LessonFilterBar
+
+CoachProfile, CoachLessonList
+
+PoolDetail, PoolSchedule
+
+BookingForm, BookingSummary
+
+금지어: Common, Base, Util, Index, Test/Tmp, Styled*
+
+파일 구조 네이밍
+components/
+├── LessonCard.tsx          // 단일 강습 카드
+├── LessonList.tsx          // 강습 리스트
+├── LessonDetailModal.tsx   // 강습 상세 모달
+├── LessonFilter.tsx        // 요일/레벨 필터
+├── CoachCard.tsx           // 코치 카드
+└── BookingForm.tsx         // 신청 폼
+
+hooks/
+├── useLessons.ts           // 강습 목록 페칭
+├── useLessonFilter.ts      // 강습 필터링 로직
+├── useCoaches.ts           // 코치 목록
+└── useBooking.ts           // 신청/예약 로직
+
+utils/
+├── lessonTransform.ts      // 강습 데이터를 뷰용으로 변환
+├── dateFormat.ts           // 요일/시간 포맷팅
+└── validation.ts           // 신청 폼 유효성 검사
+
+📦 Export 규칙
+기본 원칙
+
+페이지 컴포넌트: 항상 export default (Next.js)
+
+단일 컴포넌트: 선언과 동시에 export default
+
+여러 유틸/타입: named export
+
+shadcn/ui 래핑: 기존 패턴 유지
+
+// 단일 강습 카드 → default
+export default function LessonCard({ lesson }: LessonCardProps) {
+  /* ... */
+}
+
+// 여러 타입/훅 → named
+export interface LessonBookingRequest { /* ... */ }
+export interface LessonSchedule { /* ... */ }
+export function useBooking() { /* ... */ }
+
+// UI 라이브러리 → shadcn 패턴
+export { Button, buttonVariants };
+
+🎨 스타일링 시스템
+Tailwind CSS 원칙
+
+Tailwind 유틸리티 우선
+
+style={{ }} 인라인 금지
+
+styled-jsx 금지
+
+예외는 globals.css나 디자인 토큰 정의, 서드파티 오버라이드만
+
+배경 이미지 처리 패턴
+
+수영장 사진, 코치 프로필 배경 등에 동일 적용
+
+// ✅ 좋은 예: next/image + 오버레이
+<Image src={poolImage} alt="수영장" fill className="object-cover" />
+<div className="absolute inset-0 bg-gradient-to-b from-transparent to-black/60" aria-hidden />
+
+그라디언트 처리
+<div className="absolute inset-0 bg-gradient-to-b from-transparent via-black/80 to-black" />
+
+동적 배경색 처리
+<div className={cn("w-full h-full", bgClassName)} />
+
+🧱 Spacing-First 정책 ⚠️
+
+수영 강습 사이트는 카드가 많으니까 padding은 최상단 래퍼, 형제 간 간격은 gap 으로만 씁니다.
+
+// ✅ 좋은 예
+<div className="p-6 md:p-8">
+  <div className="flex flex-col gap-4">
+    <LessonCard />
+    <LessonCard />
+    <LessonCard />
+  </div>
+</div>
+
+// ❌ 나쁜 예 (margin으로 형제간격)
+<div>
+  <LessonCard />
+  <LessonCard className="mt-4" />
+</div>
+
+레이아웃 패턴
+<div className="flex flex-col gap-4">
+<div className="flex gap-4">
+<div className="grid gap-4">
+<div className="gap-3 md:gap-4 lg:gap-6">
+<div className="p-4 md:p-6 lg:p-8">
+
+🎨 디자인 시스템 컬러 (수영 톤 예시)
+
+수영장이니까 블루/스카이/화이트 축을 기본으로 하고, 경고/마감에만 레드 씁니다.
+
+// Gray
+bg-gray-0     // #FFFFFF
+bg-slate-50
+text-slate-900
+
+// Swim Brand
+bg-sky-50
+bg-sky-500
+bg-sky-600
+text-sky-700
+
+// Status
+text-accent-point    // 마감, 공지
+text-accent-success  // 예약 성공
+
+
+타이포는 기존 규칙 그대로:
+
+text-display-1
+text-h1
+text-body-2
+text-body-2-bold
+
+🏊‍♀️ 도메인별 컴포넌트 기준
+1) 강습(Lesson) 도메인
+
+LessonCard – 강습명, 레벨, 요일/시간, 수영장, 가격/회비
+
+LessonList – 필터링된 강습 카드 목록
+
+LessonFilterBar – 요일, 레벨(입문/성인/키즈/마스터), 위치
+
+LessonStatusBadge – 마감/잔여/대기
+
+2) 코치(Coach) 도메인
+
+CoachCard – 코치 사진, 경력, 담당 레슨 수
+
+CoachProfile – 소개, 자격증, 운영중인 강습
+
+CoachLessonList – 해당 코치의 강습 리스트
+
+3) 수영장(Pool) 도메인
+
+PoolCard – 위치, 레인 수, 운영 시간
+
+PoolSchedule – 요일별 가능한 강습 시간
+
+PoolDetail – 지도/사진/공지
+
+4) 신청/예약(Booking) 도메인
+
+BookingForm – 이름/연락처/요일 선택
+
+BookingSummary – 신청 내역 확인
+
+BookingPayment – 결제 선택 (향후)
+
+BookingComplete – 완료 화면
+
+🏗 SOLID 원칙 구현
+SRP (단일 책임)
+// hooks/useLessons.ts – 강습 목록만
+export function useLessons() { /* ... */ }
+
+// utils/lessonTransform.ts – 강습 데이터를 카드용으로만 변환
+export function toLessonView(lesson: Lesson): LessonView { /* ... */ }
+
+// components/LessonDashboard.tsx – 화면에서만 조합
+export function LessonDashboard() {
+  const { data } = useLessons();
+  const views = data?.map(toLessonView);
+  return (
+    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+      {views?.map((lesson) => (
+        <LessonCard key={lesson.id} lesson={lesson} />
+      ))}
+    </div>
+  );
+}
+
+OCP (개방-폐쇄)
+// 강습 레벨/상태 추가가 잦으니 여기서만 관리
+export const lessonStatusConfig = {
+  open:   { label: "신청 가능",   className: "bg-sky-100 text-sky-800" },
+  few:    { label: "잔여 1~2자리", className: "bg-amber-100 text-amber-800" },
+  full:   { label: "마감",         className: "bg-red-100 text-red-800" },
+  wait:   { label: "대기 신청",    className: "bg-slate-100 text-slate-800" },
+};
+
+🔧 프로젝트 설정
+tsconfig.json
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  }
+}
+
+cn 유틸
+// src/lib/cn.ts
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+Next.js 15 (동적 라우트는 Promise)
+export default async function LessonPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const lesson = await getLessonById(id);
+  return <LessonDetail lesson={lesson} />;
+}
+
+📋 개발 프로세스
+작업 시작 전 체크리스트
+
+ 이 가이드라인과 수영 도메인 네이밍 확인
+
+ components/lesson, components/coach 먼저 살피기
+
+ 기존 shadcn 컴포넌트로 대체 가능한지 확인
+
+ 조건부 렌더링이 많으면 컴포넌트로 분리
+
+ Supabase/React Query 데이터 구조 확인
+
+권장 플로우
+Phase 1: 설계
+- 강습/코치/수영장/예약 4도메인 구분
+- 페이지 라우트 설계 (/lesson, /coach, /pool, /booking)
+
+Phase 2: 구현
+- 레이아웃 + 필터 + 리스트부터
+- 카드 컴포넌트 spacing-first 적용
+- 신청 폼 RHF + Zod
+
+Phase 3: 통합
+- 반응형 검증
+- 실제 데이터 연결
+- 메타데이터/OG 이미지 설정
+
+🧪 테스트 및 품질 관리
+
+강습 신청 플로우 E2E (목록 → 상세 → 신청 → 완료)
+
+코치 상세에서 해당 코치 강습이 실제로 필터되는지
+
+요일 필터링이 한국 시간 기준으로 맞는지
+
+모바일(375px)에서 카드 1열 유지되는지
+
+✅ 최종 체크리스트
+코드 구조
+
+ “Course” 같은 일반 강의용 이름이 남아있지 않은가? → 전부 Lesson, Coach, Pool, Booking 으로 바꿈
+
+ 불필요한 추상화 안 했는가?
+
+ Export 규칙을 지켰는가?
+
+스타일링
+
+ spacing을 padding+gap으로만 처리했는가?
+
+ 수영 브랜드 컬러 계열을 썼는가?
+
+ Tailwind 유틸을 우선 사용했는가?
+
+품질
+
+ TS 타입 정의했는가?
+
+ Next.js 15 await params 썼는가?
+
+ 접근성 기본 속성(alt, aria-hidden) 넣었는가?
+
+🚫 금지 사항 요약 (수영 버전)
+
+불필요한 추상화
+
+SwimWrapper, LessonContainer 같은 이름으로 div만 감싸기 없음
+
+Spacing 안티패턴
+
+카드 사이 mt-4 대신 부모에 gap-4
+
+스타일링 안티패턴
+
+인라인 style로 수영장 이미지 깔지 말 것
+
+네이밍 안티패턴
+
+CommonCard, BaseCard 금지
+
+도메인 없이 List, Item 만 쓰지 말 것  
